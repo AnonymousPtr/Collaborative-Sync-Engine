@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local databases created by the server
+*.db
+*.sqlite
+*.sqlite3
+
+# LaTeX build artifacts (the .tex and .pdf in docs/ are tracked)
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS
+.DS_Store
+
+DOCUMENTATION.md

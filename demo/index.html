@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sync engine</title>
+<style>
+  :root {
+    --paper:   #f6f4ef;
+    --card:    #fffefb;
+    --ink:     #191817;
+    --ink-2:   #55524c;
+    --ink-3:   #8b8681;
+    --line:    #e2ded4;
+    --line-2:  #cfc9bc;
+    --accent:  #a8541b;
+    --insert:  #2f6f3e;
+    --remove:  #a33232;
+    --mono: "SF Mono", SFMono-Regular, "JetBrains Mono", "IBM Plex Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 14px/1.5 var(--mono);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell {
+    max-width: 1080px; margin: 0 auto; padding: 32px 28px 48px;
+    display: flex; flex-direction: column; min-height: 100%;
+  }
+
+  /* ---- masthead ---- */
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 10px; margin-bottom: 2px; }
+  .title {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin: 0;
+  }
+  .rule { flex: 1; }
+  .colophon {
+    font-size: 11px; color: var(--ink-3); letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .strip {
+    display: flex; gap: 0; border-bottom: 1px solid var(--line);
+    font-size: 11.5px; letter-spacing: 0.02em;
+  }
+  .stat {
+    padding: 7px 14px 7px 0; margin-right: 14px;
+    color: var(--ink-3); border-right: 1px solid var(--line);
+    display: flex; gap: 7px; align-items: center; white-space: nowrap;
+  }
+  .stat:last-of-type { border-right: 0; }
+  .stat b { color: var(--ink); font-weight: 600; }
+  .beacon {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--remove); box-shadow: 0 0 0 3px rgba(163,50,50,.13);
+  }
+  .beacon.live { background: var(--insert); box-shadow: 0 0 0 3px rgba(47,111,62,.14); }
+
+  /* ---- body grid ---- */
+  main {
+    display: grid; grid-template-columns: minmax(0,1fr) 268px;
+    gap: 0; border: 1px solid var(--line); border-top: 0;
+    background: var(--card); flex: 1; min-height: 380px;
+  }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+
+  .pane { display: flex; flex-direction: column; min-width: 0; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  @media (max-width: 760px) { .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } }
+
+  .pane-head {
+    font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--ink-3); padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .pane-head button {
+    font: inherit; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+    background: none; border: 0; padding: 0; cursor: pointer;
+    color: var(--accent); border-bottom: 1px solid transparent;
+  }
+  .pane-head button:hover { border-bottom-color: var(--accent); }
+  .pane-head button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+  textarea {
+    flex: 1; width: 100%; min-height: 300px; padding: 16px 18px;
+    border: 0; resize: none; background: transparent; color: var(--ink);
+    font: 15px/1.75 var(--mono); letter-spacing: -0.005em;
+  }
+  textarea:focus { outline: none; }
+  textarea::placeholder { color: var(--ink-3); }
+  textarea[readonly] { color: var(--ink-2); background: #faf8f3; }
+
+  /* ---- node inspector ---- */
+  #nodes {
+    display: none; flex: 1; padding: 16px 18px; overflow-y: auto;
+    font-size: 15px; line-height: 1.9; letter-spacing: 0.02em;
+    align-content: flex-start; flex-wrap: wrap; gap: 1px;
+  }
+  #nodes.on { display: flex; }
+  .glyph {
+    padding: 1px 2px; border-bottom: 2px solid var(--insert);
+  }
+  .glyph.gone {
+    color: var(--ink-3); text-decoration: line-through;
+    border-bottom-color: var(--line-2);
+  }
+  .glyph.space { border-bottom-style: dotted; }
+
+  /* ---- op stream ---- */
+  #stream {
+    flex: 1; overflow-y: auto; padding: 4px 0;
+    font-size: 11px; line-height: 1.45; max-height: 420px;
+  }
+  .op {
+    display: grid; grid-template-columns: 30px 26px 1fr;
+    gap: 8px; padding: 3px 14px; border-left: 2px solid transparent;
+    color: var(--ink-2); white-space: nowrap;
+  }
+  .op.mine { border-left-color: var(--accent); }
+  .op .n { color: var(--ink-3); text-align: right; }
+  .op .k { font-weight: 600; }
+  .op.ins .k { color: var(--insert); }
+  .op.del .k { color: var(--remove); }
+  .op .d { overflow: hidden; text-overflow: ellipsis; }
+  .empty { padding: 14px; font-size: 11px; color: var(--ink-3); }
+
+  /* ---- footer controls ---- */
+  footer {
+    border: 1px solid var(--line); border-top: 0; background: var(--card);
+    padding: 11px 14px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  }
+  .btn {
+    font: inherit; font-size: 11.5px; letter-spacing: 0.02em;
+    padding: 5px 11px; cursor: pointer;
+    background: var(--ink); color: var(--card); border: 1px solid var(--ink);
+  }
+  .btn:hover { background: var(--ink-2); border-color: var(--ink-2); }
+  .btn.ghost { background: transparent; color: var(--ink); }
+  .btn.ghost:hover { background: var(--paper); }
+  .scrubber { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 220px; }
+  .scrubber label { font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-3); }
+  input[type=range] {
+    flex: 1; min-width: 100px; height: 2px; -webkit-appearance: none;
+    background: var(--line-2); accent-color: var(--accent);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%;
+    background: var(--accent); cursor: pointer;
+  }
+  input[type=range]:disabled::-webkit-slider-thumb { background: var(--line-2); cursor: default; }
+  #version { font-size: 11.5px; color: var(--ink-2); min-width: 58px; }
+
+  .footnote {
+    margin-top: 16px; font-size: 11.5px; line-height: 1.7; color: var(--ink-2);
+    display: flex; gap: 10px; align-items: flex-start;
+  }
+  .footnote .mark { color: var(--accent); }
+  kbd {
+    font: inherit; font-size: 11px; padding: 1px 5px;
+    border: 1px solid var(--line-2); background: var(--paper); color: var(--ink);
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <header>
+    <div class="title">
+      <h1>sync&nbsp;engine</h1>
+      <span class="rule"></span>
+      <span class="colophon">rga crdt &middot; websockets &middot; no libraries</span>
+    </div>
+  </header>
+
+  <div class="strip">
+    <span class="stat"><span class="beacon" id="beacon"></span><span id="status">connecting</span></span>
+    <span class="stat">site <b id="site">&mdash;</b></span>
+    <span class="stat">version <b id="seq">0</b></span>
+    <span class="stat">queued <b id="queued">0</b></span>
+    <span class="stat">tombstones <b id="tombs">0</b></span>
+  </div>
+
+  <main>
+    <section class="pane">
+      <div class="pane-head">
+        <span id="docLabel">document</span>
+        <button id="inspect" aria-pressed="false">inspect nodes</button>
+      </div>
+      <textarea id="editor" spellcheck="false"
+        placeholder="Type here. Every keystroke becomes a CRDT operation."></textarea>
+      <div id="nodes"></div>
+    </section>
+
+    <section class="pane">
+      <div class="pane-head"><span>operations</span><span id="opcount">0</span></div>
+      <div id="stream"><div class="empty">nothing yet</div></div>
+    </section>
+  </main>
+
+  <footer>
+    <button class="btn" id="toggle">go offline</button>
+    <div class="scrubber">
+      <label for="scrub">history</label>
+      <input type="range" id="scrub" min="0" max="0" value="0" disabled>
+      <span id="version">live</span>
+    </div>
+    <button class="btn ghost" id="live">return to live</button>
+  </footer>
+
+  <p class="footnote">
+    <span class="mark">&rarr;</span>
+    <span>
+      Open this page in a second tab to edit collaboratively. Press
+      <kbd>go offline</kbd>, type in both tabs, then reconnect: both sets of edits
+      merge and nothing is overwritten. <kbd>inspect nodes</kbd> reveals the raw
+      sequence including tombstones, which are struck through but never removed,
+      because concurrent inserts may still anchor to them.
+    </span>
+  </p>
+
+</div>
+
+<script src="/assets/rga.js"></script>
+<script>
+// The CRDT lives in /assets/rga.js so Node can require it for the
+// cross-implementation conformance test. See tests/test_js_conformance.py.
+// -------------------------------------------------------------- client state
+const DOC = new URLSearchParams(location.search).get("doc") || "default";
+const SITE = "web-" + Math.random().toString(36).slice(2, 6);
+
+const doc = new RGA(SITE);
+let outbox = [];
+let lastSeq = 0;
+let socket = null;
+let wantOnline = true;
+let viewingVersion = null;   // null = live
+let inspecting = false;
+let opCount = 0;
+
+const $ = (id) => document.getElementById(id);
+const editor = $("editor");
+const stream = $("stream");
+
+$("site").textContent = SITE;
+$("docLabel").textContent = DOC === "default" ? "document" : "document · " + DOC;
+
+// ------------------------------------------------------------- op stream view
+function logOps(ops, mine) {
+  if (opCount === 0) stream.innerHTML = "";
+  for (const op of ops) {
+    opCount++;
+    const row = document.createElement("div");
+    row.className = "op " + (op.t === "i" ? "ins" : "del") + (mine ? " mine" : "");
+    const shown = op.t === "i"
+      ? (op.v === " " ? "␣" : op.v === "\n" ? "↵" : op.v)
+      : "";
+    row.innerHTML =
+      `<span class="n">${opCount}</span>` +
+      `<span class="k">${op.t === "i" ? "ins" : "del"}</span>` +
+      `<span class="d">${escapeHtml(shown)} <span style="color:var(--ink-3)">` +
+      `${op.t === "i" ? idStr(op.id) : idStr(op.tg)}</span></span>`;
+    stream.appendChild(row);
+  }
+  while (stream.children.length > 400) stream.removeChild(stream.firstChild);
+  stream.scrollTop = stream.scrollHeight;
+  $("opcount").textContent = opCount;
+}
+
+const escapeHtml = (s) =>
+  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// --------------------------------------------------------------- node inspector
+function renderNodes() {
+  if (!inspecting) return;
+  const frag = document.createDocumentFragment();
+  for (const node of doc.nodes) {
+    const el = document.createElement("span");
+    el.className = "glyph" + (node.deleted ? " gone" : "") + (node.value === " " ? " space" : "");
+    el.textContent = node.value === " " ? "·" : node.value === "\n" ? "↵" : node.value;
+    el.title = `${idStr(node.id)}${node.deleted ? " (tombstoned)" : ""}`;
+    frag.appendChild(el);
+  }
+  const host = $("nodes");
+  host.replaceChildren(frag);
+  if (doc.nodes.length === 0) {
+    host.innerHTML = '<span class="empty">sequence is empty</span>';
+  }
+}
+
+$("inspect").addEventListener("click", () => {
+  inspecting = !inspecting;
+  $("inspect").setAttribute("aria-pressed", String(inspecting));
+  $("inspect").textContent = inspecting ? "hide nodes" : "inspect nodes";
+  $("nodes").classList.toggle("on", inspecting);
+  editor.style.display = inspecting ? "none" : "";
+  renderNodes();
+});
+
+// --------------------------------------------------------------------- render
+function render() {
+  const live = socket && socket.readyState === 1;
+  $("beacon").className = "beacon" + (live ? " live" : "");
+  $("status").textContent = live ? "connected" : wantOnline ? "connecting" : "offline";
+  $("seq").textContent = lastSeq;
+  $("queued").textContent = outbox.length;
+  $("tombs").textContent = doc.nodes.length - doc.text.length;
+  $("toggle").textContent = wantOnline ? "go offline" : "go online";
+
+  if (viewingVersion === null && !inspecting && editor.value !== doc.text) {
+    const pos = editor.selectionStart;
+    const delta = doc.text.length - editor.value.length;
+    editor.value = doc.text;
+    const next = pos + (pos >= editor.value.length - Math.max(delta, 0) ? delta : 0);
+    editor.setSelectionRange(Math.max(0, next), Math.max(0, next));
+  }
+  renderNodes();
+}
+
+// -------------------------------------------------------------------- network
+function connect() {
+  if (!wantOnline) return;
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(`${proto}//${location.host}/ws/${DOC}?since=${lastSeq}&site=${SITE}`);
+
+  socket.onopen = () => { render(); flush(); };
+
+  socket.onmessage = (event) => {
+    const frame = JSON.parse(event.data);
+    if (frame.type === "catchup" || frame.type === "ops") {
+      const ops = frame.ops.map(decodeOp);
+      doc.applyMany(ops);
+      logOps(ops, false);
+      if (frame.seq != null) lastSeq = Math.max(lastSeq, frame.seq);
+      if (frame.type === "catchup") flush();
+    } else if (frame.type === "ack") {
+      outbox = [];
+      if (frame.seq != null) lastSeq = Math.max(lastSeq, frame.seq);
+    }
+    render();
+    syncScrubber();
+  };
+
+  socket.onclose = () => {
+    socket = null;
+    render();
+    if (wantOnline) setTimeout(connect, 1000);  // reconnect and replay the gap
+  };
+}
+
+function flush() {
+  if (!socket || socket.readyState !== 1 || outbox.length === 0) return;
+  socket.send(JSON.stringify({ type: "ops", ops: outbox.map(encodeOp) }));
+}
+
+// ---------------------------------------------------------------- local edits
+editor.addEventListener("input", () => {
+  if (viewingVersion !== null) { goLive(); return; }
+
+  const before = doc.text;
+  const after = editor.value;
+  if (before === after) return;
+
+  // Minimal diff: shared prefix, shared suffix, replace the middle.
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start++;
+  let endBefore = before.length, endAfter = after.length;
+  while (endBefore > start && endAfter > start && before[endBefore - 1] === after[endAfter - 1]) {
+    endBefore--; endAfter--;
+  }
+
+  const produced = [];
+  if (endBefore > start) produced.push(...doc.localDelete(start, endBefore - start));
+  if (endAfter > start) produced.push(...doc.localInsert(start, after.slice(start, endAfter)));
+
+  outbox.push(...produced);
+  logOps(produced, true);
+  flush();
+  render();
+});
+
+$("toggle").addEventListener("click", () => {
+  wantOnline = !wantOnline;
+  if (wantOnline) connect();
+  else if (socket) { socket.close(); socket = null; }
+  render();
+});
+
+// ---------------------------------------------------------------- time travel
+function syncScrubber() {
+  const scrub = $("scrub");
+  scrub.max = String(lastSeq);
+  scrub.disabled = lastSeq === 0;
+  if (viewingVersion === null) scrub.value = String(lastSeq);
+}
+
+$("scrub").addEventListener("input", async (event) => {
+  viewingVersion = Number(event.target.value);
+  $("version").textContent = "v" + viewingVersion;
+  if (inspecting) $("inspect").click();       // history is text-only
+  editor.readOnly = true;
+  const res = await fetch(`/api/docs/${DOC}/at/${viewingVersion}`);
+  if (res.ok) editor.value = (await res.json()).text;
+});
+
+function goLive() {
+  viewingVersion = null;
+  editor.readOnly = false;
+  $("version").textContent = "live";
+  $("scrub").value = String(lastSeq);
+  editor.value = doc.text;
+  render();
+}
+
+$("live").addEventListener("click", goLive);
+
+connect();
+render();
+</script>
+</body>
+</html>

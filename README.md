@@ -49,10 +49,10 @@ For example:
 
 ```text
 Tab A:
-Vinayak is in love with Bhavya
+Vinayak is a B.tech Student.
 
 Tab B:
-Bhavya is in love with Vinayak
+Bhavya is graduated.
 ```
 
 Press **go online** again in both tabs.
